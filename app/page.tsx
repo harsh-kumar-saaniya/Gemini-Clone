@@ -5,7 +5,8 @@ import { ChatInput } from './component/inputarea';
 import { ChatHeader } from './component/chatheader';
 import { WelcomePage } from './component/welcomepage';
 import { GeminiLogo, ProfileImage } from './component/icons';
-import { Sparkles } from 'lucide-react';
+import { Sparkles, ChevronDown, ChevronUp, MessageSquare } from 'lucide-react'; // Added icons
+import { sendChatMessage } from "./lib/api";
 
 export default function ResponsiveGemini() {
   const [isWelcomePage, setIsWelcomePage] = useState<boolean>(true);
@@ -20,6 +21,11 @@ export default function ResponsiveGemini() {
   const [messages, setMessages] = useState<any[]>([]);
   const [history, setHistory] = useState<any[]>([]);
   const [activeChatId, setActiveChatId] = useState<number | null>(null);
+
+  // --- NEW STATES FOR FOLLOW UPS ---
+  const [followUpHook, setFollowUpHook] = useState<string>('');
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [expandedThoughtIndex, setExpandedThoughtIndex] = useState<number | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -43,57 +49,66 @@ export default function ResponsiveGemini() {
     setIsWelcomePage(true);
   };
 
-  // --- UPDATED RECENT CHAT HISTORY LOGIC ---
-  const handleSendMessage = () => {
-    if (!input.trim() && !selectedImage && !audioUrl) return;
+  const handleSendMessage = async (overrideInput?: string) => {
+    const messageToSend = overrideInput || input;
+    if (!messageToSend.trim() && !selectedImage && !audioUrl) return;
+
+    // Reset follow-ups when a new message starts
+    setFollowUpHook('');
+    setSuggestions([]);
 
     const userMessage = { 
       role: 'user', 
-      content: input, 
+      content: messageToSend, 
       image: selectedImage || undefined, 
       audio: audioUrl || undefined 
     };
 
-    const updatedMessages = [...messages, userMessage];
-    setMessages(updatedMessages);
-    
-    // Save current input to use as title if needed
-    const chatTitle = input.trim() || "New Chat";
+    const updatedMessagesWithUser = [...messages, userMessage];
+    setMessages(updatedMessagesWithUser);
 
-    let currentId = activeChatId;
-
-    // Logic: If no active chat, create a new one in history
-    if (currentId === null) {
-      currentId = Date.now();
+    let currentId = activeChatId || Date.now();
+    if (activeChatId === null) {
       setActiveChatId(currentId);
-      const newEntry = {
+      setHistory(prev => [{
         id: currentId,
-        title: chatTitle.length > 30 ? chatTitle.substring(0, 30) + "..." : chatTitle,
-        messages: updatedMessages
-      };
-      setHistory(prev => [newEntry, ...prev]);
-    } else {
-      // Update existing chat in history
-      setHistory(prev => prev.map(chat => 
-        chat.id === currentId ? { ...chat, messages: updatedMessages } : chat
-      ));
+        title: messageToSend.substring(0, 30),
+        messages: updatedMessagesWithUser
+      }, ...prev]);
     }
 
     setInput('');
     setSelectedImage(null);
     setAudioUrl(null);
 
-    // Bot Response Logic
-    setTimeout(() => {
-      const botResponse = { role: 'assistant', content: "I'm Gemini, your AI assistant." };
-      const finalMessages = [...updatedMessages, botResponse];
+    try {
+      const aiData = await sendChatMessage(messageToSend, messages);
+      
+      // Store follow-up data
+      setFollowUpHook(aiData.follow_up_hook || '');
+      setSuggestions(aiData.suggested_prompts || []);
+
+      const botResponse = { 
+        role: 'assistant', 
+        content: aiData.content, 
+        thoughts: aiData.thought_process 
+      };
+
+      const finalMessages = [...updatedMessagesWithUser, botResponse];
       setMessages(finalMessages);
 
-      // Update history with bot response
       setHistory(prev => prev.map(chat => 
         chat.id === currentId ? { ...chat, messages: finalMessages } : chat
       ));
-    }, 1000);
+
+    } catch (error) {
+      console.error("Failed to reach FastAPI:", error);
+      const errorMessage = { 
+        role: 'assistant', 
+        content: "Sorry, I'm having trouble connecting to the server." 
+      };
+      setMessages(prev => [...prev, errorMessage]);
+    }
   };
 
   const deleteChat = (e: any, id: number) => {
@@ -105,18 +120,15 @@ export default function ResponsiveGemini() {
     }
     setMenuOpenId(null);
   };
-  // ------------------------------------------
 
   if (isWelcomePage) return <WelcomePage onStart={handleStartChatting} GeminiLogo={GeminiLogo} ProfileImage={ProfileImage} />;
 
   return (
     <div className="flex h-screen bg-[#131314] text-[#e3e3e3] overflow-hidden font-sans">
-      <input type="file" ref={fileInputRef} onChange={(e) => {/* same logic */}} accept="image/*" className="hidden" />
-      
       <Sidebar
-        isOpen={isSidebarOpen} toggle={() => setSidebarOpen(!isSidebarOpen)} 
-        startNewChat={() => { setMessages([]); setActiveChatId(null); }}
-        history={history} activeId={activeChatId} 
+        isOpen={isSidebarOpen} toggle={() => setSidebarOpen(!isSidebarOpen)}
+        startNewChat={() => { setMessages([]); setActiveChatId(null); setSuggestions([]); setFollowUpHook(''); }}
+        history={history} activeId={activeChatId}
         loadChat={(c: any) => { setActiveChatId(c.id); setMessages(c.messages); }}
         deleteChat={deleteChat}
         menuOpenId={menuOpenId} setMenuOpenId={setMenuOpenId}
@@ -137,30 +149,71 @@ export default function ResponsiveGemini() {
                   <Sparkles className="text-blue-400" size={24} />
                   <h2 className="text-4xl md:text-5xl font-medium bg-gradient-to-r from-blue-400 via-purple-400 to-red-400 bg-clip-text text-transparent">{greeting}, User</h2>
                 </div>
-                <h2 className="text-4xl md:text-5xl font-medium text-[#444746] mb-12">It's time to start counting down to 2026</h2>
+                <h2 className="text-4xl md:text-5xl font-medium text-[#444746] mb-12">How can I help you today?</h2>
               </div>
             ) : (
-              <div className="space-y-12">
+              <div className="space-y-10">
                 {messages.map((msg, i) => (
-                  <div key={i} className={`flex gap-6 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
-                    <div className="shrink-0 pt-1">{msg.role === 'user' ? <ProfileImage size={32} /> : <GeminiLogo size={28} />}</div>
-                    <div className={`leading-relaxed text-[16px] ${msg.role === 'user' ? 'bg-[#282a2d] px-5 py-3 rounded-2xl max-w-[85%]' : 'flex-1 text-gray-200'}`}>
-                      {msg.image && <img src={msg.image} className="max-w-xs rounded-lg mb-4 shadow-lg border border-white/10" />}
-                      <div className="whitespace-pre-wrap">{msg.content}</div>
+                  <div key={i} className={`flex gap-4 md:gap-6 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
+                    <div className="shrink-0 pt-1">
+                      {msg.role === 'user' ? <ProfileImage size={32} /> : <GeminiLogo size={28} />}
+                    </div>
+                    <div className={`flex flex-col gap-2 ${msg.role === 'user' ? 'max-w-[85%]' : 'flex-1'}`}>
+                      
+                      {/* Thought Process (Accordion style) */}
+                      {msg.role === 'assistant' && msg.thoughts && (
+                        <div className="mb-2">
+                          <button 
+                            onClick={() => setExpandedThoughtIndex(expandedThoughtIndex === i ? null : i)}
+                            className="flex items-center gap-2 text-xs text-[#8e918f] hover:text-[#e3e3e3] transition-colors"
+                          >
+                            {expandedThoughtIndex === i ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}
+                            <span>View reasoning</span>
+                          </button>
+                          {expandedThoughtIndex === i && (
+                            <div className="mt-2 p-4 bg-[#1e1f20] rounded-xl text-sm text-[#c4c7c5] border border-[#333537] italic">
+                              {msg.thoughts}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className={`leading-relaxed text-[16px] ${msg.role === 'user' ? 'bg-[#282a2d] px-5 py-3 rounded-2xl' : 'text-gray-200'}`}>
+                        {msg.image && <img src={msg.image} className="max-w-xs rounded-lg mb-4 shadow-lg" />}
+                        <div className="whitespace-pre-wrap">{msg.content}</div>
+                      </div>
                     </div>
                   </div>
                 ))}
+
+                {/* --- FOLLOW UP UI --- */}
+                {suggestions.length > 0 && (
+                  <div className="flex flex-col gap-3 pl-12 animate-in fade-in slide-in-from-bottom-2 duration-500">
+                    {followUpHook && <p className="text-sm text-[#8e918f] flex items-center gap-2"><MessageSquare size={14}/> {followUpHook}</p>}
+                    <div className="flex flex-wrap gap-2">
+                      {suggestions.map((s, idx) => (
+                        <button 
+                          key={idx}
+                          onClick={() => handleSendMessage(s)}
+                          className="text-sm px-4 py-2 rounded-full border border-[#444746] hover:bg-[#282a2d] transition-all text-[#e3e3e3]"
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
         </div>
 
         <ChatInput
-          input={input} setInput={setInput} handleSend={handleSendMessage}
+          input={input} setInput={setInput} handleSend={() => handleSendMessage()}
           selectedImage={selectedImage} setSelectedImage={setSelectedImage}
           audioUrl={audioUrl} setAudioUrl={setAudioUrl}
           isRecording={isRecording} fileInputRef={fileInputRef}
-          startRecording={() => {/* recorder logic */}} stopRecording={() => {/* recorder logic */}}
+          startRecording={() => {}} stopRecording={() => {}}
         />
       </main>
     </div>
