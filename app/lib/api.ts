@@ -1,7 +1,7 @@
 // src/lib/api.ts
 
 export async function sendChatMessage(message: string, history: any[] = []) {
-  const BACKEND_URL = "http://localhost:8000/chat";
+  const BACKEND_URL = "https://harishvithal-gemini-backend.hf.space/chat";
 
   try {
     const response = await fetch(BACKEND_URL, {
