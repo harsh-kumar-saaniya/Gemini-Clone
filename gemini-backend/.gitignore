@@ -1,0 +1,19 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environments
+.venv/
+venv/
+ENV/
+env/
+
+# Sensitive Data
+.env
+
+# Project specific
+.python-version
+
+# (Optional) If you are using uv and prefer not to track the lock file
+# uv.lock

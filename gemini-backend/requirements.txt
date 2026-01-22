@@ -1,0 +1,7 @@
+groq
+fastapi
+uvicorn
+openai
+python-dotenv
+pydantic
+PyYAML
